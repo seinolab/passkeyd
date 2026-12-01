@@ -1,0 +1,9 @@
+name = "Monit"
+type = "with-session"
+auth_sock = "/run/passkeyd/monit/auth.sock"
+auth_db = "/var/lib/passkeyd/monit/monit.sqlite"
+app_sock = "/run/monit/monit.sock"
+htdocs = "/usr/local/share/passkeyd/htdocs"
+origin = "https://monit.example.com"
+register_ttl = 600
+session_ttl = 28800

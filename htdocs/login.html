@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="/auth/assets/style.css">
+<title>{{service}} sign-in</title>
+<h1>{{service}} sign-in</h1>
+<form id="login" method="post">
+  <button id="submit">Sign in with a passkey</button>
+  <input name="id" type="hidden">
+  <input name="assertion" type="hidden">
+</form>
+<p id="result" role="status"></p>
+<script>
+const form = document.querySelector("#login");
+const button = document.querySelector("#submit");
+const result = document.querySelector("#result");
+
+form.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  button.disabled = true;
+  result.textContent = "";
+  try {
+    if (!window.PublicKeyCredential?.parseRequestOptionsFromJSON) {
+      throw new Error("Open this HTTPS page in a browser that supports passkeys.");
+    }
+    const start = await fetch(location.pathname + "/start" + location.search, {
+      method: "POST",
+      cache: "no-store",
+    });
+    if (!start.ok) throw new Error("Could not start sign-in (" + start.status + ").");
+    const { id, options } = await start.json();
+    const publicKey = PublicKeyCredential.parseRequestOptionsFromJSON(options.publicKey);
+    const credential = await navigator.credentials.get({ publicKey });
+    form.elements.id.value = id;
+    form.elements.assertion.value = JSON.stringify(credential.toJSON());
+    HTMLFormElement.prototype.submit.call(form);
+  } catch (error) {
+    result.textContent = error.name === "NotAllowedError"
+      ? "Sign-in was not completed. If your registered passkey is missing, ask your administrator to register a new one."
+      : error.constructor === Error ? error.message : "Could not complete sign-in.";
+    button.disabled = false;
+  }
+});
+</script>
+</html>

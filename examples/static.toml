@@ -1,0 +1,9 @@
+name = "Static files"
+type = "static-files"
+auth_sock = "/run/passkeyd/static/auth.sock"
+auth_db = "/var/lib/passkeyd/static/static.sqlite"
+app_root = "/srv/protected-files"
+htdocs = "/usr/local/share/passkeyd/htdocs"
+origin = "https://files.example.com"
+register_ttl = 600
+session_ttl = 28800

@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="/auth/assets/style.css">
+<title>{{service}} passkey registration</title>
+<h1>{{service}} passkey registration</h1>
+<form id="registration">
+  <label for="token">Registration token</label>
+  <input id="token" type="password" autocomplete="off" required>
+  <button id="register">Register passkey</button>
+</form>
+<p id="result" role="status"></p>
+<script>
+const form = document.querySelector("#registration");
+const token = document.querySelector("#token");
+const button = document.querySelector("#register");
+const result = document.querySelector("#result");
+
+async function request(step, body) {
+  const headers = { "X-Registration-Token": token.value.trim() };
+  if (body) headers["Content-Type"] = "application/json";
+  return fetch("/auth/register/" + step, {
+    method: "POST", headers, body, cache: "no-store",
+  });
+}
+
+form.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  button.disabled = true;
+  result.textContent = "";
+  try {
+    if (!window.PublicKeyCredential?.parseCreationOptionsFromJSON) {
+      throw new Error("Open this HTTPS page in a browser that supports passkeys.");
+    }
+    const start = await request("start");
+    if (!start.ok) throw new Error("Could not start registration (" + start.status + ").");
+    const { publicKey } = await start.json();
+    const options = PublicKeyCredential.parseCreationOptionsFromJSON(publicKey);
+    const credential = await navigator.credentials.create({ publicKey: options });
+    const finish = await request("finish", JSON.stringify(credential.toJSON()));
+    if (!finish.ok) throw new Error("Could not complete registration (" + finish.status + ").");
+    token.value = "";
+    result.textContent = "Passkey registered.";
+  } catch (error) {
+    result.textContent = error.constructor === Error ? error.message : "Could not complete registration.";
+    button.disabled = false;
+  }
+});
+</script>
+</html>

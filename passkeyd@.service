@@ -1,0 +1,17 @@
+[Unit]
+Description=Passkey authentication for web apps that use HTTP Basic Auth
+After=network.target
+
+[Service]
+User=passkeyd
+Group=passkeyd
+SupplementaryGroups=%i
+RuntimeDirectory=passkeyd/%i
+RuntimeDirectoryMode=0750
+StateDirectory=passkeyd/%i
+StateDirectoryMode=0700
+UMask=0077
+ExecStart=/usr/local/bin/passkeyd /etc/passkeyd/%i.toml
+
+[Install]
+WantedBy=multi-user.target

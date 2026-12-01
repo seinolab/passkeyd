@@ -1,0 +1,120 @@
+# passkeyd
+
+Passkey authentication for web apps that use HTTP Basic Auth.
+
+`passkeyd` is a WebAuthn gateway for applications that do not implement passkeys themselves. It runs behind nginx on a Unix socket. An administrator issues a short-lived registration token, and users sign in by selecting a passkey in their browser.
+
+| Mode | Where it fits | What happens after sign-in |
+| --- | --- | --- |
+| `auth-only` | Apps such as Trac that expose a login endpoint over FastCGI | Sends the verified username as `REMOTE_USER`. The application manages authorization and its own session. |
+| `with-session` | Apps such as Monit that serve HTTP over a Unix socket | Creates a `passkeyd` session and proxies authenticated requests to the application with a `Remote-User` header. |
+| `static-files` | Private documents or a static site | Creates a `passkeyd` session and serves files from a local directory. |
+
+## Build
+
+Build on a Unix system with Rust and Cargo. SQLite is bundled. Linux builds use the system OpenSSL development libraries. The macOS build uses vendored OpenSSL.
+
+```sh
+cargo build --release --locked
+cargo test --locked
+```
+
+## Install
+
+Run these commands from the repository root on the Linux host. This example uses a system account named `passkeyd` and gives the nginx workers access to its Unix sockets through the `passkeyd` group.
+
+```sh
+sudo install -d /usr/local/bin /usr/local/lib/systemd/system /usr/local/share/passkeyd/htdocs
+sudo install -m 0755 target/release/passkeyd /usr/local/bin/passkeyd
+sudo install -m 0644 passkeyd@.service /usr/local/lib/systemd/system/passkeyd@.service
+sudo cp -R htdocs/. /usr/local/share/passkeyd/htdocs/
+
+sudo useradd -r -U -M -s /usr/sbin/nologin passkeyd
+sudo usermod -aG passkeyd nginx
+```
+
+For this account layout, set `User=passkeyd` and `Group=passkeyd` in the installed template or a systemd drop-in. Set the configuration path in `ExecStart` to match where you place the TOML files, for example `/etc/passkeyd/%i.toml`. Run `sudo systemctl daemon-reload` after editing the unit and restart nginx to apply its new group membership.
+
+## Configure and run
+
+Start with one of the example configurations for [Trac](examples/trac.toml), [Monit](examples/monit.toml), or [static files](examples/static.toml). The configuration file can live anywhere the service account can read it. Use separate socket and database paths for each instance.
+
+| Setting | Description |
+| --- | --- |
+| `name` | Service name shown on the sign-in and registration pages and in WebAuthn registration. |
+| `type` | `"auth-only"`, `"with-session"`, or `"static-files"`. |
+| `origin` | Public HTTPS origin, such as `https://trac.example.com`. Include a nondefault port if needed. The hostname becomes the WebAuthn RP ID. |
+| `auth_sock` | Absolute path of the Unix socket that nginx connects to. |
+| `auth_db` | Absolute path of the SQLite database. Its parent directory must be private to the service account. |
+| `app_sock` | In `auth-only`, an absolute template such as `/run/trac/{project}/trac.sock`, with `{project}` as a complete path component. In `with-session`, the absolute path of the upstream HTTP socket. |
+| `app_root` | The absolute path of the protected document root in `static-files`. Keep it separate from `htdocs` and the database directory. Omit `app_sock` in this mode. |
+| `htdocs` | Absolute path of the directory containing `login.html`, `register.html`, and optionally `assets/`. |
+| `register_ttl` | Registration token lifetime in seconds. Defaults to 600. |
+| `session_ttl` | Session lifetime for `with-session` and `static-files`, in seconds. Defaults to 28,800. In `auth-only`, the upstream application controls its session lifetime. |
+
+```sh
+passkeyd /etc/passkeyd/trac.toml
+```
+
+For systemd, use the [template unit](examples/passkeyd@.service) and update its executable path, configuration path, users, and groups. For example, an `ExecStart` argument of `/etc/passkeyd/%i.toml` lets `passkeyd@trac.service` load `trac.toml` and `passkeyd@monit.service` load `monit.toml`. The example keeps each instance's runtime and state directories separate. For a static-files instance, clear `SupplementaryGroups=` in an instance drop-in if you use the template as written.
+
+Use mode `0700` for the database directory. A socket directory with mode `0750` or `2750` gives the socket mode `0660` and the directory's group. This lets the nginx workers connect while the database stays private. Give the `passkeyd` service account access to the upstream socket when the selected mode requires one.
+
+Each database is bound to its service name, mode, and origin. When reusing a database, use the same values in its configuration.
+
+## Register a passkey
+
+Run this command as the service account. Use the same configuration file as the running instance.
+
+```sh
+passkeyd issue-registration /etc/passkeyd/trac.toml alice
+```
+
+Give the token to the intended user. They open `/auth/register` on the configured origin, enter the token, and register a passkey. A successful registration consumes the token. For Trac, use the exact application username that should be sent as `REMOTE_USER`.
+
+In `with-session` and `static-files`, unauthenticated requests are redirected to `/auth/login`. After sign-in, the browser returns to the requested URL. Open `/auth/logout` and confirm to end the current browser session.
+
+## Connect nginx
+
+Put the proxy rules in the HTTPS server block for the configured origin. Use the socket path from `auth_sock`.
+
+### Trac
+
+This example assumes a multi-project Trac deployment with one systemd-activated FastCGI socket per project. For the setup behind this example, see [trac-systemd-fcgi](https://github.com/seinolab/trac-systemd-fcgi).
+
+Route the login and authentication endpoints to `passkeyd`. Put these blocks before the general Trac project regex.
+
+```nginx
+location ~ ^/auth/(?:register|assets)(?:/|$) {
+    proxy_pass http://unix:/run/passkeyd/trac/auth.sock;
+}
+
+location ~ ^/[A-Za-z0-9]+/login(?:/start)?$ {
+    proxy_pass http://unix:/run/passkeyd/trac/auth.sock;
+}
+```
+
+This example follows a Trac deployment with alphanumeric project names. Use the same project-name pattern as your Trac routing.
+
+### HTTP apps and static files
+
+On a dedicated host, send all requests to the instance. The example below uses the `auth_sock` of a Monit instance. Use the `auth_sock` from your HTTP app or static-files configuration.
+
+```nginx
+location / {
+    auth_basic off;
+    proxy_pass http://unix:/run/passkeyd/monit/auth.sock;
+}
+```
+
+For Monit, configure its HTTP Unix socket to accept requests without upstream Basic Auth and restrict direct socket access to `passkeyd` and local administrators. Users enrolled on the Monit instance can use its management functions.
+
+For static files, a request for `/reports/index.html` reads `reports/index.html` inside `app_root`. Directory URLs can use an `index.html` in that directory. Only GET and HEAD are served.
+
+## Customize the pages
+
+Edit the files under `htdocs` and restart the instance to reload the HTML. The `{{service}}` placeholder in `login.html` and `register.html` is replaced with the configured `name`. Put stylesheets and images in `htdocs/assets/`, and reference them with paths such as `/auth/assets/style.css`. Keep protected files under `app_root`.
+
+## Third-party licenses
+
+Most Rust dependencies are licensed under MIT, Apache-2.0, or a choice of the two. The `webauthn-rs` family uses MPL-2.0. Bundled SQLite is in the public domain, and OpenSSL 3.x uses Apache-2.0. If you distribute a compiled binary, include the applicable third-party notices and tell recipients where they can obtain the corresponding MPL-covered dependency source. [Mozilla MPL 2.0 FAQ](https://www.mozilla.org/en-US/MPL/2.0/FAQ/#q8)

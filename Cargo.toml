@@ -1,0 +1,43 @@
+[package]
+name = "passkeyd"
+version = "0.1.0"
+edition = "2021"
+default-run = "passkeyd"
+
+[dependencies]
+tower = { version = "0.5", features = ["util"] }
+toml = "0.9.12"
+tower-http = { version = "0.6.11", features = ["fs"] }
+
+axum = { version = "0.8.9", default-features = false, features = ["http1", "tokio", "json", "form", "query"] }
+tokio = { version = "1", features = ["macros", "net", "rt-multi-thread", "time"] }
+
+rusqlite = { version = "0.32.1", features = ["bundled"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1" }
+sha2 = { version = "0.10" }
+uuid = { version = "1", features = ["v4", "serde"] }
+webauthn-rs = { version = "0.5.5", features = ["conditional-ui", "danger-allow-state-serialisation"] }
+
+webauthn-rs-proto = { version = "0.5.5" }
+
+form_urlencoded = { version = "1" }
+hyper = { version = "1", features = ["client", "http1"] }
+hyper-util = { version = "0.1", features = ["tokio"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+openssl = { version = "0.10", features = ["vendored"] }
+
+[dev-dependencies]
+base64 = "0.22"
+openssl = "0.10"
+
+[target.'cfg(target_os = "macos")'.dev-dependencies]
+openssl = { version = "0.10", features = ["vendored"] }
+
+[profile.release]
+panic = "abort"
+strip = true
+opt-level = "z"
+lto = true
+codegen-units = 1

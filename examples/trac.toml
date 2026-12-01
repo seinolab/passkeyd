@@ -1,0 +1,9 @@
+name = "Trac"
+type = "auth-only"
+auth_sock = "/run/passkeyd/trac/auth.sock"
+auth_db = "/var/lib/passkeyd/trac/trac.sqlite"
+app_sock = "/run/trac/{project}/trac.sock"
+htdocs = "/usr/local/share/passkeyd/htdocs"
+origin = "https://trac.example.com"
+register_ttl = 600
+session_ttl = 28800
