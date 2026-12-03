@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use axum::{
     extract::{Query, Request, State},
-    http::{header, HeaderMap, Method, StatusCode, Uri},
+    http::{header, HeaderMap, HeaderValue, Method, StatusCode, Uri},
     response::{Html, IntoResponse, Redirect, Response},
     routing::get,
     Router,
@@ -76,8 +76,10 @@ pub(super) async fn issue_session(
     user: &str,
     uri: &Uri,
 ) -> Result<Response, StatusCode> {
+    let audit_user = HeaderValue::from_bytes(user.as_bytes()).map_err(login::internal)?;
     let token = session::create(&auth.db, user, auth.session_ttl).await?;
     let mut response = no_store(Redirect::to(&return_path(uri)));
+    response.headers_mut().insert("x-passkeyd-user", audit_user);
     response.headers_mut().append(
         header::SET_COOKIE,
         session::cookie(cookie_name(&auth.target), &token, auth.session_ttl),

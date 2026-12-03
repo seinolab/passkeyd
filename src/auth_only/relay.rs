@@ -3,7 +3,7 @@ use axum::body::Body;
 use axum::http::{header, HeaderMap, HeaderName, HeaderValue, StatusCode, Uri};
 use axum::response::Response;
 
-use crate::auth::Origin;
+use crate::auth::{login, Origin};
 
 pub async fn relay(
     project: String,
@@ -37,6 +37,7 @@ pub async fn relay(
     let socket = socket_template
         .resolve(&project)
         .ok_or(StatusCode::BAD_REQUEST)?;
+    let audit_user = HeaderValue::from_bytes(user.as_bytes()).map_err(login::internal)?;
     tokio::task::spawn_blocking(move || {
         let (stdout, _stderr, status) = exchange(&socket, &params).map_err(|error| {
             eprintln!("FastCGI request failed: {error}");
@@ -45,10 +46,25 @@ pub async fn relay(
         if status.protocol != 0 || status.application != 0 {
             return Err(StatusCode::BAD_GATEWAY);
         }
-        cgi_response(&stdout)
+        login_response(&stdout, audit_user)
     })
     .await
     .map_err(|_| StatusCode::BAD_GATEWAY)?
+}
+
+fn login_response(bytes: &[u8], audit_user: HeaderValue) -> Result<Response, StatusCode> {
+    let mut response = cgi_response(bytes)?;
+    let status = response.status();
+    let headers = response.headers_mut();
+    headers.remove("x-passkeyd-user");
+    if status.is_success()
+        || (status.is_redirection()
+            && status != StatusCode::NOT_MODIFIED
+            && headers.contains_key(header::LOCATION))
+    {
+        headers.insert("x-passkeyd-user", audit_user);
+    }
+    Ok(response)
 }
 
 fn cgi_response(bytes: &[u8]) -> Result<Response, StatusCode> {

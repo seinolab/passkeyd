@@ -111,6 +111,22 @@ For Monit, configure its HTTP Unix socket to accept requests without upstream Ba
 
 For static files, a request for `/reports/index.html` reads `reports/index.html` inside `app_root`. Directory URLs can use an `index.html` in that directory. Only GET and HEAD are served.
 
+### Log successful sign-ins
+
+On a successful sign-in, `passkeyd` returns the verified username in the
+`X-Passkeyd-User` response header. This works for all three modes.
+
+Add `passkey_user="$upstream_http_x_passkeyd_user"` to the existing nginx
+`log_format` used by the site's `access_log`. In each location that proxies
+login requests to `passkeyd`, hide the header from the browser.
+
+```nginx
+proxy_hide_header X-Passkeyd-User;
+```
+
+A successful sign-in adds a field such as `passkey_user="alice"` to the login
+POST's access log entry. Ordinary page requests and failed sign-ins show `-`.
+
 ## Customize the pages
 
 Edit the files under `htdocs` and restart the instance to reload the HTML. The `{{service}}` placeholder in `login.html` and `register.html` is replaced with the configured `name`. Put stylesheets and images in `htdocs/assets/`, and reference them with paths such as `/auth/assets/style.css`. Keep protected files under `app_root`.

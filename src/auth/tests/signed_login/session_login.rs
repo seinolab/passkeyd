@@ -88,6 +88,7 @@ async fn signed_login_issues_session_and_returns_to_requested_page() {
     };
     let response = app.clone().oneshot(finish()).await.unwrap();
     assert_eq!(response.status(), StatusCode::SEE_OTHER);
+    assert_eq!(response.headers()["x-passkeyd-user"], "alice");
     assert_eq!(response.headers()[header::LOCATION], "/_status");
     let cookie = response.headers()[header::SET_COOKIE].to_str().unwrap();
     assert!(cookie.starts_with("__Host-passkeyd_session="));
