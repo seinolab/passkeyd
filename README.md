@@ -14,7 +14,7 @@ Passkey authentication for web apps that use HTTP Basic Auth.
 
 ## Build
 
-Build on a Unix system with Rust and Cargo. SQLite is required. Linux builds use the system OpenSSL development libraries. The macOS build uses vendored OpenSSL.
+Build on a Unix system with Rust and Cargo. SQLite is required and linked dynamically. Use SQLite 3.41.0 or later. Linux builds require the SQLite and OpenSSL development libraries. The macOS build uses vendored OpenSSL.
 
 ```sh
 cargo build --release --locked
@@ -158,4 +158,4 @@ and detailed authentication failures are available in the service journal.
 
 ## Third-party licenses
 
-Most Rust dependencies are licensed under MIT, Apache-2.0, or a choice of the two. The `webauthn-rs` family uses MPL-2.0. Bundled SQLite is in the public domain, and OpenSSL 3.x uses Apache-2.0. If you distribute a compiled binary, include the applicable third-party notices and tell recipients where they can obtain the corresponding MPL-covered dependency source. [Mozilla MPL 2.0 FAQ](https://www.mozilla.org/en-US/MPL/2.0/FAQ/#q8)
+Most Rust dependencies are licensed under MIT, Apache-2.0, or a choice of the two. The `webauthn-rs` family uses MPL-2.0. SQLite is in the public domain, and OpenSSL 3.x uses Apache-2.0. If you distribute a compiled binary, include the applicable third-party notices and tell recipients where they can obtain the corresponding MPL-covered dependency source. [Mozilla MPL 2.0 FAQ](https://www.mozilla.org/en-US/MPL/2.0/FAQ/#q8)

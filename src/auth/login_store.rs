@@ -61,7 +61,7 @@ pub fn update(db: &Connection, username: &str, key: &Passkey) -> Result<(), Erro
         params![
             serde_json::to_string(key)?,
             username,
-            key.cred_id().as_ref()
+            key.cred_id().as_slice()
         ],
     )?;
     Ok(())

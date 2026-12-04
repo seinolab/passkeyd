@@ -134,7 +134,7 @@ fn save(
     tx.execute(
         "INSERT INTO passkeys (credential_id, username, passkey, registered_at) VALUES (?1, ?2, ?3, unixepoch())",
         params![
-            passkey.cred_id().as_ref(),
+            passkey.cred_id().as_slice(),
             user,
             serde_json::to_string(passkey)?
         ],

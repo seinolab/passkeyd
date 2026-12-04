@@ -19,7 +19,7 @@ pub fn for_origin(name: &str, origin: &Origin) -> Result<Webauthn, Error> {
 use axum::http::StatusCode;
 use rusqlite::TransactionBehavior;
 use uuid::Uuid;
-use webauthn_rs::prelude::{DiscoverableKey, PublicKeyCredential};
+use webauthn_rs::prelude::PublicKeyCredential;
 
 use super::{
     db,
@@ -51,7 +51,7 @@ pub(super) fn authenticate(
         .ok_or_else(|| denied("passkey not registered in this instance"))?;
     let result = state
         .webauthn
-        .finish_discoverable_authentication(credential, ceremony, &[DiscoverableKey::from(&key)])
+        .finish_discoverable_authentication_v2(credential, ceremony, &key)
         .map_err(|_| denied("WebAuthn assertion verification failed"))?;
     if key.update_credential(&result) == Some(true) {
         login_store::update(&tx, &user, &key).map_err(internal)?;
