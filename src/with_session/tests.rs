@@ -56,7 +56,7 @@ async fn protects_upstream_and_revokes_session_on_logout() {
         "/auth/login?next=%2F_status%3Fformat%3Dxml"
     );
 
-    let token = session::create(&fixture.db(), "alice", crate::config::SESSION_TTL)
+    let token = create_session(&fixture.db(), crate::config::SESSION_TTL)
         .await
         .unwrap();
     let cookie = format!("{}={token}", session::COOKIE);
@@ -157,7 +157,7 @@ async fn keeps_session_registration_and_database_separate() {
 async fn expires_sessions_and_blocks_external_return_targets() {
     let fixture = Fixture::new();
     let _ = fixture.router();
-    let token = session::create(&fixture.db(), "alice", crate::config::SESSION_TTL)
+    let token = create_session(&fixture.db(), crate::config::SESSION_TTL)
         .await
         .unwrap();
     assert_eq!(
@@ -220,7 +220,7 @@ async fn static_files_require_a_session_and_support_logout() {
         .await
         .unwrap();
     assert_eq!(login.status(), StatusCode::OK);
-    let token = session::create(&db, "alice", 60).await.unwrap();
+    let token = create_session(&db, 60).await.unwrap();
     let cookie = format!("__Host-passkeyd_files={token}");
     for (path, expected) in [("/", "testapp index"), ("/testproj.txt", "protected")] {
         let response = app
@@ -257,4 +257,13 @@ async fn static_files_require_a_session_and_support_logout() {
         .unwrap()
         .starts_with("__Host-passkeyd_files=; Max-Age=0"));
     assert!(session::lookup(&db, Some(token)).await.unwrap().is_none());
+}
+
+async fn create_session(path: &std::path::Path, ttl: u32) -> Result<String, StatusCode> {
+    let id = vec![1_u8];
+    db::open(path).unwrap().execute(
+        "INSERT OR IGNORE INTO passkeys (credential_id, username, passkey) VALUES (?1, 'alice', 'fixture')",
+        [&id],
+    ).unwrap();
+    session::create(path, "alice", ttl, id).await
 }

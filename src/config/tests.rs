@@ -64,6 +64,11 @@ async fn loads_html_and_assets_and_applies_registration_ttl() {
     fs::create_dir(dir.join("assets")).unwrap();
     fs::write(dir.join("login.html"), "<h1>{{service}} custom</h1>").unwrap();
     fs::write(dir.join("register.html"), "<h1>Registration</h1>").unwrap();
+    fs::write(
+        dir.join("error.html"),
+        r#"<h1>Custom sign-in error</h1><p>{{message}}</p><a href="{{retry_url}}">Retry</a>"#,
+    )
+    .unwrap();
     fs::write(dir.join("assets/icon.png"), b"image").unwrap();
     let file = AUTH_ONLY_CONFIG
         .replace(
@@ -110,6 +115,22 @@ async fn loads_html_and_assets_and_applies_registration_ttl() {
             expected
         );
     }
+    let failure = app
+        .clone()
+        .oneshot(
+            Request::post("/testproj/login?next=%2Fdocs&foo=bar")
+                .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert!(failure.status().is_client_error());
+    let html = to_bytes(failure.into_body(), 1024).await.unwrap();
+    let html = std::str::from_utf8(&html).unwrap();
+    assert!(html.contains("Custom sign-in error"));
+    assert!(html.contains(r#"href="/testproj/login?next=%2Fdocs&amp;foo=bar""#));
+
     let response = app
         .oneshot(
             Request::get("/auth/assets/%2e%2e/auth.sqlite")

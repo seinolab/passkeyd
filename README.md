@@ -4,6 +4,8 @@ Passkey authentication for web apps that use HTTP Basic Auth.
 
 `passkeyd` is a WebAuthn gateway for applications that do not implement passkeys themselves. It runs behind nginx on a Unix socket. An administrator issues a short-lived registration token, and users sign in by selecting a passkey in their browser.
 
+`passkeyd` supports three modes.
+
 | Mode | Where it fits | What happens after sign-in |
 | --- | --- | --- |
 | `auth-only` | Apps such as Trac that expose a login endpoint over FastCGI | Sends the verified username as `REMOTE_USER`. The application manages authorization and its own session. |
@@ -12,7 +14,7 @@ Passkey authentication for web apps that use HTTP Basic Auth.
 
 ## Build
 
-Build on a Unix system with Rust and Cargo. SQLite is bundled. Linux builds use the system OpenSSL development libraries. The macOS build uses vendored OpenSSL.
+Build on a Unix system with Rust and Cargo. SQLite is required. Linux builds use the system OpenSSL development libraries. The macOS build uses vendored OpenSSL.
 
 ```sh
 cargo build --release --locked
@@ -64,15 +66,33 @@ Each database is bound to its service name, mode, and origin. When reusing a dat
 
 ## Register a passkey
 
-Run this command as the service account. Use the same configuration file as the running instance.
+Run the CLI as the user and group configured for the running instance, and pass the same TOML file. The examples use `User=passkeyd` and `Group=passkeyd`. If your units use different accounts, substitute their configured values. Using the service account keeps newly created database files writable by the service.
 
 ```sh
-passkeyd issue-registration /etc/passkeyd/trac.toml alice
+sudo -u passkeyd -g passkeyd passkeyd issue /etc/passkeyd/trac.toml alice
 ```
 
-Give the token to the intended user. They open `/auth/register` on the configured origin, enter the token, and register a passkey. A successful registration consumes the token. For Trac, use the exact application username that should be sent as `REMOTE_USER`.
+Give the token to the intended user. They open the registration page, such as [https://example.com/auth/register](https://example.com/auth/register), enter the token, and register a passkey. A successful registration consumes the token. For Trac, use the exact application username that should be sent as `REMOTE_USER`.
 
 In `with-session` and `static-files`, unauthenticated requests are redirected to `/auth/login`. After sign-in, the browser returns to the requested URL. Open `/auth/logout` and confirm to end the current browser session.
+
+## Manage passkeys and sessions
+
+Use the same service account and instance configuration for listing and revocation.
+
+```sh
+sudo -u passkeyd -g passkeyd passkeyd list /etc/passkeyd/monit.toml
+sudo -u passkeyd -g passkeyd passkeyd list /etc/passkeyd/monit.toml alice
+sudo -u passkeyd -g passkeyd passkeyd revoke /etc/passkeyd/monit.toml alice CREDENTIAL_ID
+```
+
+Omit the username to list every registered passkey in the instance, with its username.
+Use the hexadecimal credential ID from the list. Registration timestamps are shown in UTC.
+Passkeys enrolled before timestamps were recorded display `-`.
+
+Revoking a passkey also ends sessions created with that passkey. Sessions created before
+credential tracking are ended for the affected user because their passkey is unknown.
+With `auth-only`, revoke existing sessions in the upstream application.
 
 ## Connect nginx
 
@@ -130,6 +150,11 @@ POST's access log entry. Ordinary page requests and failed sign-ins show `-`.
 ## Customize the pages
 
 Edit the files under `htdocs` and restart the instance to reload the HTML. The `{{service}}` placeholder in `login.html` and `register.html` is replaced with the configured `name`. Put stylesheets and images in `htdocs/assets/`, and reference them with paths such as `/auth/assets/style.css`. Keep protected files under `app_root`.
+
+To customize the sign-in failure page, put `error.html` in `htdocs`.
+Use `{{message}}` for the public error message and `{{retry_url}}` as the retry link's `href`.
+The built-in page is used when the file is absent. The response keeps its error status,
+and detailed authentication failures are available in the service journal.
 
 ## Third-party licenses
 

@@ -9,7 +9,12 @@ use crate::auth::{db, login::internal};
 pub(super) const COOKIE: &str = "__Host-passkeyd_session";
 type Result<T> = std::result::Result<T, StatusCode>;
 
-pub(super) async fn create(db: &Path, user: &str, seconds: u32) -> Result<String> {
+pub(super) async fn create(
+    db: &Path,
+    user: &str,
+    seconds: u32,
+    credential_id: Vec<u8>,
+) -> Result<String> {
     let path = db.to_owned();
     let user = user.to_owned();
     tokio::task::spawn_blocking(move || {
@@ -17,12 +22,23 @@ pub(super) async fn create(db: &Path, user: &str, seconds: u32) -> Result<String
         let tx = db
             .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
             .map_err(internal)?;
+        let enrolled: bool = tx
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM passkeys WHERE username = ?1 AND credential_id = ?2)",
+                params![user, credential_id],
+                |row| row.get(0),
+            )
+            .map_err(internal)?;
+        if !enrolled {
+            return Err(StatusCode::UNAUTHORIZED);
+        }
         tx.execute("DELETE FROM sessions WHERE expires <= unixepoch()", [])
             .map_err(internal)?;
         let token = format!("{}{}", Uuid::new_v4().simple(), Uuid::new_v4().simple());
         tx.execute(
-            "INSERT INTO sessions VALUES (?1, ?2, unixepoch() + ?3)",
-            params![db::digest(&token), user, seconds],
+            "INSERT INTO sessions (digest, username, expires, credential_id)
+             VALUES (?1, ?2, unixepoch() + ?3, ?4)",
+            params![db::digest(&token), user, seconds, credential_id],
         )
         .map_err(internal)?;
         tx.commit().map_err(internal)?;

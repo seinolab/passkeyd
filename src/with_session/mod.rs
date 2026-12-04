@@ -75,9 +75,10 @@ pub(super) async fn issue_session(
     auth: &Auth,
     user: &str,
     uri: &Uri,
+    credential_id: Vec<u8>,
 ) -> Result<Response, StatusCode> {
     let audit_user = HeaderValue::from_bytes(user.as_bytes()).map_err(login::internal)?;
-    let token = session::create(&auth.db, user, auth.session_ttl).await?;
+    let token = session::create(&auth.db, user, auth.session_ttl, credential_id).await?;
     let mut response = no_store(Redirect::to(&return_path(uri)));
     response.headers_mut().insert("x-passkeyd-user", audit_user);
     response.headers_mut().append(

@@ -1,9 +1,9 @@
 use std::sync::Arc;
 
 use axum::{
-    extract::{Path, State},
+    extract::{rejection::FormRejection, Path, State},
     http::{header, HeaderMap, Method, StatusCode, Uri},
-    response::{Html, Response},
+    response::{Html, IntoResponse, Response},
     Form, Json,
 };
 use rusqlite::TransactionBehavior;
@@ -12,7 +12,7 @@ use serde_json::{json, Value};
 use uuid::Uuid;
 use webauthn_rs::prelude::PublicKeyCredential;
 
-use super::{db, login_session, login_store, webauthn, Auth, Target};
+use super::{db, login_session, login_store, pages::escape_html, webauthn, Auth, Target};
 use crate::{auth_only, with_session};
 
 pub(super) const DENIED: StatusCode = StatusCode::UNAUTHORIZED;
@@ -85,8 +85,22 @@ pub async fn finish(
     State(state): State<Arc<Auth>>,
     path: Option<Path<String>>,
     uri: Uri,
+    headers: HeaderMap,
+    form: Result<Form<Finish>, FormRejection>,
+) -> Response {
+    let result = match form {
+        Ok(Form(input)) => complete_sign_in(state.clone(), path, uri.clone(), headers, input).await,
+        Err(error) => Err(error.status()),
+    };
+    result.unwrap_or_else(|status| sign_in_failed(status, &uri, &state.pages.error))
+}
+
+async fn complete_sign_in(
+    state: Arc<Auth>,
+    path: Option<Path<String>>,
+    uri: Uri,
     mut headers: HeaderMap,
-    Form(input): Form<Finish>,
+    input: Finish,
 ) -> Result<Response, StatusCode> {
     check_origin(&headers, state.origin.as_str())?;
     let project = login_scope(&state.target, path)?;
@@ -96,6 +110,7 @@ pub async fn finish(
         .ok_or_else(|| denied("missing or invalid browser challenge cookie"))?;
     headers.remove(header::REFERER);
     let scope = (project.clone(), uri.query().unwrap_or_default().to_owned());
+    let credential_id = credential.get_credential_id().to_vec();
     let auth = state.clone();
     let username = tokio::task::spawn_blocking(move || {
         webauthn::authenticate(&auth, input.id, browser, &scope.0, &scope.1, &credential)
@@ -108,9 +123,41 @@ pub async fn finish(
                 .await
         }
         Target::WithSession(_) | Target::StaticFiles(_) => {
-            with_session::issue_session(&state, &username, &uri).await
+            with_session::issue_session(&state, &username, &uri, credential_id).await
         }
     }
+}
+
+fn sign_in_failed(status: StatusCode, uri: &Uri, template: &str) -> Response {
+    let message = if status.is_server_error() {
+        "The sign-in service could not complete your request. Please try again in a moment."
+    } else {
+        "Sign-in could not be completed. Try again and select a passkey registered for this site."
+    };
+    let path = uri
+        .path_and_query()
+        .map(|value| value.as_str())
+        .unwrap_or("/");
+    let path = if path.starts_with('/') && !path.starts_with("//") && !path.contains('\\') {
+        escape_html(path)
+    } else {
+        "/".into()
+    };
+    let html = template
+        .replace("{{message}}", message)
+        .replace("{{retry_url}}", &path);
+    (
+        status,
+        [
+            (header::CACHE_CONTROL, "no-store"),
+            (
+                header::CONTENT_SECURITY_POLICY,
+                "default-src 'none'; style-src 'self'; frame-ancestors 'none'; base-uri 'none'",
+            ),
+        ],
+        Html(html),
+    )
+        .into_response()
 }
 
 pub(crate) fn check_origin(headers: &HeaderMap, expected: &str) -> Result<(), StatusCode> {

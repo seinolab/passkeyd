@@ -43,7 +43,7 @@ async fn signed_login_issues_session_and_returns_to_requested_page() {
     )
     .unwrap();
     conn.execute(
-        "INSERT INTO passkeys VALUES (?1, ?2, ?3)",
+        "INSERT INTO passkeys (credential_id, username, passkey) VALUES (?1, ?2, ?3)",
         params![ID, "alice", serde_json::to_string(&key).unwrap()],
     )
     .unwrap();
@@ -94,9 +94,13 @@ async fn signed_login_issues_session_and_returns_to_requested_page() {
     assert!(cookie.starts_with("__Host-passkeyd_session="));
     assert!(cookie.contains("Secure; HttpOnly; SameSite=Strict"));
     assert!(cookie.contains("Max-Age=123"));
-    assert_eq!(
-        app.oneshot(finish()).await.unwrap().status(),
-        StatusCode::UNAUTHORIZED
-    );
+    let failed = app.oneshot(finish()).await.unwrap();
+    assert_eq!(failed.status(), StatusCode::UNAUTHORIZED);
+    assert_eq!(failed.headers()[header::CACHE_CONTROL], "no-store");
+    assert!(!failed.headers().contains_key("x-passkeyd-user"));
+    let html = to_bytes(failed.into_body(), 8192).await.unwrap();
+    let html = std::str::from_utf8(&html).unwrap();
+    assert!(html.contains("Sign-in failed"));
+    assert!(html.contains(r#"href="/auth/login?next=%2F_status""#));
     fs::remove_dir_all(dir).unwrap();
 }

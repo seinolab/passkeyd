@@ -39,7 +39,8 @@ pub fn open(path: &Path) -> Result<Connection, Error> {
         CREATE TABLE IF NOT EXISTS passkeys (
             credential_id BLOB PRIMARY KEY,
             username TEXT NOT NULL,
-            passkey TEXT NOT NULL
+            passkey TEXT NOT NULL,
+            registered_at INTEGER
         );
     ",
     )?;
@@ -102,12 +103,28 @@ pub fn prepare(
             tx.execute("INSERT INTO passkey_service VALUES (1, ?1)", [&scope])?;
         }
     }
+    let has_registered_at: bool = tx.query_row(
+        "SELECT EXISTS(SELECT 1 FROM pragma_table_info('passkeys') WHERE name = 'registered_at')",
+        [],
+        |row| row.get(0),
+    )?;
+    if !has_registered_at {
+        tx.execute("ALTER TABLE passkeys ADD COLUMN registered_at INTEGER", [])?;
+    }
     if service != Service::AuthOnly {
         tx.execute_batch(
             "CREATE TABLE IF NOT EXISTS sessions (
-            digest BLOB PRIMARY KEY, username TEXT NOT NULL, expires INTEGER NOT NULL
+            digest BLOB PRIMARY KEY, username TEXT NOT NULL, expires INTEGER NOT NULL,
+            credential_id BLOB
         )",
         )?;
+        let has_credential_id: bool = tx.query_row(
+            "SELECT EXISTS(SELECT 1 FROM pragma_table_info('sessions') WHERE name = 'credential_id')",
+            [], |row| row.get(0),
+        )?;
+        if !has_credential_id {
+            tx.execute("ALTER TABLE sessions ADD COLUMN credential_id BLOB", [])?;
+        }
     }
     tx.commit()?;
     Ok(db)

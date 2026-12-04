@@ -132,7 +132,7 @@ fn save(
     digest: &[u8],
 ) -> Result<(), Error> {
     tx.execute(
-        "INSERT INTO passkeys VALUES (?1, ?2, ?3)",
+        "INSERT INTO passkeys (credential_id, username, passkey, registered_at) VALUES (?1, ?2, ?3, unixepoch())",
         params![
             passkey.cred_id().as_ref(),
             user,

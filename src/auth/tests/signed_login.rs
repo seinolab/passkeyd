@@ -120,7 +120,7 @@ fn authenticates_registered_key_and_rejects_assertion_replay() {
     .unwrap();
     let passkey = register_key(&auth, user_id, &private);
     conn.execute(
-        "INSERT INTO passkeys VALUES (?1, ?2, ?3)",
+        "INSERT INTO passkeys (credential_id, username, passkey) VALUES (?1, ?2, ?3)",
         params![ID, "alice", serde_json::to_string(&passkey).unwrap()],
     )
     .unwrap();
