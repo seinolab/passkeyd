@@ -49,8 +49,13 @@ pub(super) async fn forward(
     let token = session::extract(request.headers_mut(), cookie_name(&auth.target));
     let user = session::lookup(&auth.db, token).await?;
     let Some(user) = user else {
-        if !safe {
-            return Err(StatusCode::UNAUTHORIZED);
+        if !safe
+            || !request
+                .headers()
+                .get("sec-fetch-mode")
+                .is_some_and(|mode| mode == "navigate")
+        {
+            return Ok(no_store(StatusCode::UNAUTHORIZED));
         }
         let target = request
             .uri()

@@ -46,6 +46,7 @@ async fn protects_upstream_and_revokes_session_on_logout() {
     let app = fixture.router();
     let page = || {
         Request::get("/_status?format=xml")
+            .header("sec-fetch-mode", "navigate")
             .body(Body::empty())
             .unwrap()
     };
@@ -99,7 +100,38 @@ async fn protects_upstream_and_revokes_session_on_logout() {
         .contains("Max-Age=0"));
     assert_eq!(
         app.oneshot(call()).await.unwrap().status(),
-        StatusCode::SEE_OTHER
+        StatusCode::UNAUTHORIZED
+    );
+}
+
+#[tokio::test]
+async fn requests_without_navigation_mode_do_not_redirect() {
+    let fixture = Fixture::new();
+    let app = fixture.router();
+    let token = create_session(&fixture.db(), crate::config::SESSION_TTL)
+        .await
+        .unwrap();
+
+    for mode in [None, Some("no-cors"), Some("cors"), Some("same-origin")] {
+        let mut request = Request::get("/protected-resource").header(header::ACCEPT, "text/html");
+        if let Some(mode) = mode {
+            request = request.header("sec-fetch-mode", mode);
+        }
+        let request = request.body(Body::empty()).unwrap();
+        let response = app.clone().oneshot(request).await.unwrap();
+        assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+        assert!(!response.headers().contains_key(header::LOCATION));
+        assert_eq!(response.headers()[header::CACHE_CONTROL], "no-store");
+    }
+
+    let request = Request::get("/favicon.ico")
+        .header(header::COOKIE, format!("{}={token}", session::COOKIE))
+        .body(Body::empty())
+        .unwrap();
+    // The fixture has no backend listener, so a forwarding attempt returns 502.
+    assert_eq!(
+        app.oneshot(request).await.unwrap().status(),
+        StatusCode::BAD_GATEWAY
     );
 }
 
@@ -206,7 +238,12 @@ async fn static_files_require_a_session_and_support_logout() {
     let (_, app) = auth::configured_routes(Config::load(&config).unwrap()).unwrap();
     let response = app
         .clone()
-        .oneshot(Request::get("/testproj.txt").body(Body::empty()).unwrap())
+        .oneshot(
+            Request::get("/testproj.txt")
+                .header("sec-fetch-mode", "navigate")
+                .body(Body::empty())
+                .unwrap(),
+        )
         .await
         .unwrap();
     assert_eq!(response.status(), StatusCode::SEE_OTHER);

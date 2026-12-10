@@ -1,26 +1,10 @@
-use rusqlite::{params, Connection, TransactionBehavior};
+use rusqlite::{params, TransactionBehavior};
 
 use super::{db, Error, Service};
 use crate::config::Config;
 
-fn open(config: &Config) -> Result<Connection, Error> {
-    if !config.auth_db.is_file() {
-        return Err(format!(
-            "authentication database not found: {}",
-            config.auth_db.display()
-        )
-        .into());
-    }
-    db::prepare(
-        &config.auth_db,
-        config.target.service(),
-        &config.name,
-        &config.origin,
-    )
-}
-
 pub fn list(config: &Config, user: Option<&str>) -> Result<(), Error> {
-    let connection = open(config)?;
+    let connection = db::open_existing(config)?;
     let mut stmt = connection.prepare(
         "SELECT username, hex(credential_id), strftime('%Y-%m-%dT%H:%M:%SZ', registered_at, 'unixepoch')
          FROM passkeys WHERE ?1 IS NULL OR username = ?1
@@ -51,7 +35,7 @@ pub fn revoke_passkey(config: &Config, user: &str, id: &str) -> Result<usize, Er
     if id.is_empty() || id.len() % 2 != 0 || !id.bytes().all(|byte| byte.is_ascii_hexdigit()) {
         return Err("use a hexadecimal credential ID from list".into());
     }
-    let mut connection = open(config)?;
+    let mut connection = db::open_existing(config)?;
     let tx = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
     let deleted = tx.execute(
         "DELETE FROM passkeys WHERE username = ?1 AND credential_id = unhex(?2)",

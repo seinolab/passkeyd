@@ -5,6 +5,7 @@ use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
 use super::{Error, Origin, Service};
+use crate::config::Config;
 
 pub fn open(path: &Path) -> Result<Connection, Error> {
     if !path.is_absolute() {
@@ -45,6 +46,22 @@ pub fn open(path: &Path) -> Result<Connection, Error> {
     ",
     )?;
     Ok(db)
+}
+
+pub(super) fn open_existing(config: &Config) -> Result<Connection, Error> {
+    if !config.auth_db.is_file() {
+        return Err(format!(
+            "authentication database not found: {}",
+            config.auth_db.display()
+        )
+        .into());
+    }
+    prepare(
+        &config.auth_db,
+        config.target.service(),
+        &config.name,
+        &config.origin,
+    )
 }
 
 pub fn prepare(

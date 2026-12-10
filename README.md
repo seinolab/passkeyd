@@ -74,7 +74,7 @@ sudo -u passkeyd -g passkeyd passkeyd issue /etc/passkeyd/trac.toml alice
 
 Give the token to the intended user. They open the registration page, such as [https://example.com/auth/register](https://example.com/auth/register), enter the token, and register a passkey. A successful registration consumes the token. For Trac, use the exact application username that should be sent as `REMOTE_USER`.
 
-In `with-session` and `static-files`, unauthenticated requests are redirected to `/auth/login`. After sign-in, the browser returns to the requested URL. Open `/auth/logout` and confirm to end the current browser session.
+In `with-session` and `static-files`, unauthenticated GET and HEAD requests with `Sec-Fetch-Mode: navigate` are redirected to `/auth/login`. Other unauthenticated GET and HEAD requests receive `401 Unauthorized`. After sign-in, the browser returns to the requested URL. Open `/auth/logout` and confirm to end the current browser session.
 
 ## Manage passkeys and sessions
 
