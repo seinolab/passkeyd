@@ -21,6 +21,8 @@ use std::{
 };
 use tower_http::services::ServeDir;
 
+const LOGIN_CHALLENGE_TTL_SECONDS: u32 = 120;
+
 type Error = Box<dyn std::error::Error + Send + Sync>;
 
 pub(crate) struct Auth {

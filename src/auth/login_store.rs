@@ -17,12 +17,13 @@ pub fn save(
         [],
     )?;
     db.execute(
-        "INSERT INTO discoverable_challenges VALUES (?1, ?2, ?3, ?4, unixepoch() + 120, ?5)",
+        "INSERT INTO discoverable_challenges VALUES (?1, ?2, ?3, ?4, unixepoch() + ?5, ?6)",
         params![
             id.to_string(),
             project,
             query,
             super::db::digest(&browser.to_string()),
+            super::LOGIN_CHALLENGE_TTL_SECONDS,
             serde_json::to_string(ceremony)?
         ],
     )?;

@@ -1,6 +1,8 @@
 use axum::http::{header, HeaderMap, HeaderValue};
 use uuid::Uuid;
 
+use super::LOGIN_CHALLENGE_TTL_SECONDS;
+
 const PREFIX: &str = "__Host-passkeyd-login-";
 
 pub(crate) fn is_challenge_cookie(name: &str) -> bool {
@@ -13,7 +15,7 @@ fn name(id: Uuid) -> String {
 
 pub fn set_cookie(id: Uuid, browser: Uuid) -> HeaderValue {
     format!(
-        "{}={}; Max-Age=120; Path=/; Secure; HttpOnly; SameSite=Strict",
+        "{}={}; Max-Age={LOGIN_CHALLENGE_TTL_SECONDS}; Path=/; Secure; HttpOnly; SameSite=Strict",
         name(id),
         browser,
     )
