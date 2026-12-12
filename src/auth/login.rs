@@ -12,7 +12,12 @@ use serde_json::{json, Value};
 use uuid::Uuid;
 use webauthn_rs::prelude::PublicKeyCredential;
 
-use super::{db, login_session, login_store, pages::escape_html, webauthn, Auth, Target};
+use super::{
+    db::{self, discoverable_challenges},
+    login_session,
+    pages::escape_html,
+    webauthn, Auth, Target,
+};
 use crate::{auth_only, with_session};
 
 pub(super) const DENIED: StatusCode = StatusCode::UNAUTHORIZED;
@@ -62,8 +67,8 @@ pub async fn start(
             // A button invokes the browser's modal chooser.
             options.mediation = None;
             options.public_key.timeout = Some(super::LOGIN_CHALLENGE_TTL_SECONDS * 1_000);
-            let id =
-                login_store::save(&tx, &project, &query, browser, &ceremony).map_err(internal)?;
+            let id = discoverable_challenges::save(&tx, &project, &query, browser, &ceremony)
+                .map_err(internal)?;
             tx.commit().map_err(internal)?;
             Ok((id, json!({ "id": id, "options": options })))
         })

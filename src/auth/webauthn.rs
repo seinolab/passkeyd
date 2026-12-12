@@ -22,9 +22,9 @@ use uuid::Uuid;
 use webauthn_rs::prelude::PublicKeyCredential;
 
 use super::{
-    db,
+    db::{self, discoverable_challenges, passkeys},
     login::{denied, internal},
-    login_store, Auth,
+    Auth,
 };
 
 pub(super) fn authenticate(
@@ -36,7 +36,7 @@ pub(super) fn authenticate(
     credential: &PublicKeyCredential,
 ) -> Result<String, StatusCode> {
     let mut conn = db::open(&state.db).map_err(internal)?;
-    let ceremony = login_store::consume(&conn, id, browser, project, query)
+    let ceremony = discoverable_challenges::consume(&conn, id, browser, project, query)
         .map_err(internal)?
         .ok_or_else(|| denied("challenge expired, already used, or does not match request"))?;
     let tx = conn
@@ -46,7 +46,7 @@ pub(super) fn authenticate(
         .webauthn
         .identify_discoverable_authentication(credential)
         .map_err(|_| denied("missing or invalid WebAuthn user handle"))?;
-    let (user, mut key) = login_store::find_key(&tx, user_id, credential_id)
+    let (user, mut key) = passkeys::find_key(&tx, user_id, credential_id)
         .map_err(internal)?
         .ok_or_else(|| denied("passkey not registered in this instance"))?;
     let result = state
@@ -54,7 +54,7 @@ pub(super) fn authenticate(
         .finish_discoverable_authentication_v2(credential, ceremony, &key)
         .map_err(|_| denied("WebAuthn assertion verification failed"))?;
     if key.update_credential(&result) == Some(true) {
-        login_store::update(&tx, &user, &key).map_err(internal)?;
+        passkeys::update(&tx, &user, &key).map_err(internal)?;
     }
     tx.commit().map_err(internal)?;
     Ok(user)

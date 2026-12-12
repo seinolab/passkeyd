@@ -6,12 +6,12 @@ use axum::{
     response::Html,
     Json,
 };
-use rusqlite::{params, TransactionBehavior};
+use rusqlite::TransactionBehavior;
 use uuid::Uuid;
 use webauthn_rs::prelude::*;
 use webauthn_rs_proto::ResidentKeyRequirement;
 
-use super::{db, Auth, Error};
+use super::{db, Auth};
 
 pub async fn page(State(state): State<Arc<Auth>>) -> (HeaderMap, Html<String>) {
     let mut headers = HeaderMap::new();
@@ -66,7 +66,7 @@ pub async fn start(
         let tx = conn
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .map_err(internal)?;
-        let invite = db::invite(&tx, &digest)
+        let invite = db::invites::find(&tx, &digest)
             .map_err(internal)?
             .ok_or(FORBIDDEN)?;
         let id = Uuid::parse_str(&invite.user_id).map_err(internal)?;
@@ -83,11 +83,7 @@ pub async fn start(
         selection.resident_key = Some(ResidentKeyRequirement::Required);
         selection.require_resident_key = true;
         let encoded = serde_json::to_string(&ceremony).map_err(internal)?;
-        tx.execute(
-            "UPDATE invites SET ceremony = ?1 WHERE digest = ?2",
-            params![encoded, digest],
-        )
-        .map_err(internal)?;
+        db::invites::save_ceremony(&tx, &digest, &encoded).map_err(internal)?;
         tx.commit().map_err(internal)?;
         Ok(Json(options))
     })
@@ -106,7 +102,7 @@ pub async fn finish(
         let tx = conn
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .map_err(internal)?;
-        let invite = db::invite(&tx, &digest)
+        let invite = db::invites::find(&tx, &digest)
             .map_err(internal)?
             .ok_or(FORBIDDEN)?;
         let encoded = invite
@@ -117,28 +113,11 @@ pub async fn finish(
             .webauthn
             .finish_passkey_registration(&credential, &ceremony)
             .map_err(|_| (StatusCode::BAD_REQUEST, "passkey verification failed"))?;
-        save(&tx, &invite.user, &passkey, &digest).map_err(internal)?;
+        db::passkeys::insert(&tx, &invite.user, &passkey).map_err(internal)?;
+        db::invites::delete(&tx, &digest).map_err(internal)?;
         tx.commit().map_err(internal)?;
         Ok(StatusCode::NO_CONTENT)
     })
     .await
     .map_err(internal)?
-}
-
-fn save(
-    tx: &rusqlite::Transaction<'_>,
-    user: &str,
-    passkey: &Passkey,
-    digest: &[u8],
-) -> Result<(), Error> {
-    tx.execute(
-        "INSERT INTO passkeys (credential_id, username, passkey, registered_at) VALUES (?1, ?2, ?3, unixepoch())",
-        params![
-            passkey.cred_id().as_slice(),
-            user,
-            serde_json::to_string(passkey)?
-        ],
-    )?;
-    tx.execute("DELETE FROM invites WHERE digest = ?1", [digest])?;
-    Ok(())
 }

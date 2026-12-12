@@ -127,13 +127,14 @@ fn authenticates_registered_key_and_rejects_assertion_replay() {
 
     let (options, state) = auth.webauthn.start_discoverable_authentication().unwrap();
     let browser = Uuid::new_v4();
-    let id = super::super::login_store::save(&conn, "testproj", "", browser, &state).unwrap();
+    let id = db::discoverable_challenges::save(&conn, "testproj", "", browser, &state).unwrap();
     let response = signed_assertion(webauthn::ORIGIN, options, user_id, &private);
     let assertion: PublicKeyCredential = serde_json::from_value(response.clone()).unwrap();
     let mut wrong = response;
     wrong["response"]["userHandle"] = json!(URL_SAFE_NO_PAD.encode(Uuid::new_v4().as_bytes()));
     let wrong: PublicKeyCredential = serde_json::from_value(wrong).unwrap();
-    let wrong_id = super::super::login_store::save(&conn, "testproj", "", browser, &state).unwrap();
+    let wrong_id =
+        db::discoverable_challenges::save(&conn, "testproj", "", browser, &state).unwrap();
     assert_eq!(
         webauthn::authenticate(&auth, wrong_id, browser, "testproj", "", &wrong).unwrap_err(),
         StatusCode::UNAUTHORIZED

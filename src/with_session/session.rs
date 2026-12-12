@@ -1,8 +1,6 @@
 use std::path::Path;
 
 use axum::http::{header, HeaderMap, HeaderValue, StatusCode};
-use rusqlite::{params, OptionalExtension};
-use uuid::Uuid;
 
 use crate::auth::{db, login::internal};
 
@@ -22,25 +20,10 @@ pub(super) async fn create(
         let tx = db
             .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
             .map_err(internal)?;
-        let enrolled: bool = tx
-            .query_row(
-                "SELECT EXISTS(SELECT 1 FROM passkeys WHERE username = ?1 AND credential_id = ?2)",
-                params![user, credential_id],
-                |row| row.get(0),
-            )
-            .map_err(internal)?;
-        if !enrolled {
+        if !db::passkeys::exists(&tx, &user, &credential_id).map_err(internal)? {
             return Err(StatusCode::UNAUTHORIZED);
         }
-        tx.execute("DELETE FROM sessions WHERE expires <= unixepoch()", [])
-            .map_err(internal)?;
-        let token = format!("{}{}", Uuid::new_v4().simple(), Uuid::new_v4().simple());
-        tx.execute(
-            "INSERT INTO sessions (digest, username, expires, credential_id)
-             VALUES (?1, ?2, unixepoch() + ?3, ?4)",
-            params![db::digest(&token), user, seconds, credential_id],
-        )
-        .map_err(internal)?;
+        let token = db::sessions::insert(&tx, &user, seconds, &credential_id).map_err(internal)?;
         tx.commit().map_err(internal)?;
         Ok(token)
     })
@@ -53,13 +36,7 @@ pub(super) async fn lookup(db: &Path, token: Option<String>) -> Result<Option<St
     let path = db.to_owned();
     tokio::task::spawn_blocking(move || {
         let db = db::open(&path).map_err(internal)?;
-        db.query_row(
-            "SELECT username FROM sessions WHERE digest = ?1 AND expires > unixepoch()",
-            [db::digest(&token)],
-            |row| row.get(0),
-        )
-        .optional()
-        .map_err(internal)
+        db::sessions::find(&db, &token).map_err(internal)
     })
     .await
     .map_err(internal)?
@@ -69,14 +46,8 @@ pub(super) async fn revoke(db: &Path, token: Option<String>) -> Result<()> {
     let Some(token) = token else { return Ok(()) };
     let path = db.to_owned();
     tokio::task::spawn_blocking(move || {
-        db::open(&path)
-            .map_err(internal)?
-            .execute(
-                "DELETE FROM sessions WHERE digest = ?1",
-                [db::digest(&token)],
-            )
-            .map_err(internal)?;
-        Ok(())
+        let db = db::open(&path).map_err(internal)?;
+        db::sessions::delete(&db, &token).map_err(internal)
     })
     .await
     .map_err(internal)?

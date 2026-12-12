@@ -49,7 +49,7 @@ async fn only_live_invite_can_start_registration() {
 
     let conn = db::open(&path).unwrap();
     let digest = db::digest(&token);
-    assert!(db::invite(&conn, &digest)
+    assert!(db::invites::find(&conn, &digest)
         .unwrap()
         .unwrap()
         .ceremony
@@ -65,7 +65,7 @@ async fn only_live_invite_can_start_registration() {
 
 #[test]
 fn login_challenge_is_bound_to_browser_project_and_query_and_used_once() {
-    use super::login_store;
+    use super::db::discoverable_challenges;
 
     let dir = std::env::temp_dir().join(format!("testapp-login-{}", Uuid::new_v4()));
     fs::DirBuilder::new().mode(0o700).create(&dir).unwrap();
@@ -82,9 +82,10 @@ fn login_challenge_is_bound_to_browser_project_and_query_and_used_once() {
         .start_discoverable_authentication()
         .unwrap();
     let browser = Uuid::new_v4();
-    let id = login_store::save(&conn, "testproj", "x=1", browser, &state).unwrap();
-    let consume =
-        |browser, project, query| login_store::consume(&conn, id, browser, project, query).unwrap();
+    let id = discoverable_challenges::save(&conn, "testproj", "x=1", browser, &state).unwrap();
+    let consume = |browser, project, query| {
+        discoverable_challenges::consume(&conn, id, browser, project, query).unwrap()
+    };
 
     assert!(consume(Uuid::new_v4(), "testproj", "x=1").is_none());
     assert!(consume(browser, "testproj2", "x=1").is_none());
@@ -92,11 +93,11 @@ fn login_challenge_is_bound_to_browser_project_and_query_and_used_once() {
     assert!(consume(browser, "testproj", "x=1").is_some());
     assert!(consume(browser, "testproj", "x=1").is_none());
 
-    let expired = login_store::save(&conn, "testproj", "", browser, &state).unwrap();
+    let expired = discoverable_challenges::save(&conn, "testproj", "", browser, &state).unwrap();
     conn.execute("UPDATE discoverable_challenges SET expires = 0", [])
         .unwrap();
     assert!(
-        login_store::consume(&conn, expired, browser, "testproj", "")
+        discoverable_challenges::consume(&conn, expired, browser, "testproj", "")
             .unwrap()
             .is_none()
     );

@@ -1,8 +1,13 @@
+pub(in crate::auth) mod discoverable_challenges;
+pub(in crate::auth) mod invites;
+pub(crate) mod passkeys;
+pub(crate) mod sessions;
+mod users;
+
 use std::{os::unix::fs::PermissionsExt, path::Path, time::Duration};
 
-use rusqlite::{params, Connection, OptionalExtension};
+use rusqlite::{Connection, OptionalExtension};
 use sha2::{Digest, Sha256};
-use uuid::Uuid;
 
 use super::{Error, Origin, Service};
 use crate::config::Config;
@@ -17,34 +22,10 @@ pub fn open(path: &Path) -> Result<Connection, Error> {
     }
     let db = Connection::open(path)?;
     db.busy_timeout(Duration::from_secs(5))?;
-    db.execute_batch(
-        "
-        CREATE TABLE IF NOT EXISTS users (
-            username TEXT PRIMARY KEY,
-            user_id TEXT NOT NULL UNIQUE
-        );
-        CREATE TABLE IF NOT EXISTS invites (
-            digest BLOB PRIMARY KEY,
-            username TEXT NOT NULL,
-            expires INTEGER NOT NULL,
-            ceremony TEXT
-        );
-        CREATE TABLE IF NOT EXISTS discoverable_challenges (
-            id TEXT PRIMARY KEY,
-            project TEXT NOT NULL,
-            query TEXT NOT NULL,
-            browser BLOB NOT NULL,
-            expires INTEGER NOT NULL,
-            ceremony TEXT NOT NULL
-        );
-        CREATE TABLE IF NOT EXISTS passkeys (
-            credential_id BLOB PRIMARY KEY,
-            username TEXT NOT NULL,
-            passkey TEXT NOT NULL,
-            registered_at INTEGER
-        );
-    ",
-    )?;
+    db.execute_batch(users::SCHEMA)?;
+    db.execute_batch(invites::SCHEMA)?;
+    db.execute_batch(discoverable_challenges::SCHEMA)?;
+    db.execute_batch(passkeys::SCHEMA)?;
     Ok(db)
 }
 
@@ -120,28 +101,9 @@ pub fn prepare(
             tx.execute("INSERT INTO passkey_service VALUES (1, ?1)", [&scope])?;
         }
     }
-    let has_registered_at: bool = tx.query_row(
-        "SELECT EXISTS(SELECT 1 FROM pragma_table_info('passkeys') WHERE name = 'registered_at')",
-        [],
-        |row| row.get(0),
-    )?;
-    if !has_registered_at {
-        tx.execute("ALTER TABLE passkeys ADD COLUMN registered_at INTEGER", [])?;
-    }
+    passkeys::prepare(&tx)?;
     if service != Service::AuthOnly {
-        tx.execute_batch(
-            "CREATE TABLE IF NOT EXISTS sessions (
-            digest BLOB PRIMARY KEY, username TEXT NOT NULL, expires INTEGER NOT NULL,
-            credential_id BLOB
-        )",
-        )?;
-        let has_credential_id: bool = tx.query_row(
-            "SELECT EXISTS(SELECT 1 FROM pragma_table_info('sessions') WHERE name = 'credential_id')",
-            [], |row| row.get(0),
-        )?;
-        if !has_credential_id {
-            tx.execute("ALTER TABLE sessions ADD COLUMN credential_id BLOB", [])?;
-        }
+        sessions::prepare(&tx)?;
     }
     tx.commit()?;
     Ok(db)
@@ -172,43 +134,13 @@ pub fn issue_for(
     }
     let mut db = prepare(path, service, service_name, origin)?;
     let tx = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
-    tx.execute("DELETE FROM invites WHERE expires <= unixepoch()", [])?;
-    tx.execute(
-        "INSERT OR IGNORE INTO users VALUES (?1, ?2)",
-        params![user, Uuid::new_v4().to_string()],
-    )?;
-    let token = format!("{}{}", Uuid::new_v4().simple(), Uuid::new_v4().simple());
-    tx.execute(
-        "INSERT INTO invites VALUES (?1, ?2, unixepoch() + ?3, NULL)",
-        params![digest(&token), user, register_ttl],
-    )?;
+    invites::delete_expired(&tx)?;
+    users::ensure(&tx, user)?;
+    let token = invites::insert(&tx, user, register_ttl)?;
     tx.commit()?;
     Ok(token)
 }
 
 pub fn digest(token: &str) -> Vec<u8> {
     Sha256::digest(token.as_bytes()).to_vec()
-}
-
-pub struct Invite {
-    pub user: String,
-    pub user_id: String,
-    pub ceremony: Option<String>,
-}
-
-pub fn invite(db: &Connection, digest: &[u8]) -> Result<Option<Invite>, Error> {
-    Ok(db
-        .query_row(
-            "SELECT i.username, u.user_id, i.ceremony FROM invites i
-         JOIN users u USING (username) WHERE i.digest = ?1 AND i.expires > unixepoch()",
-            [digest],
-            |row| {
-                Ok(Invite {
-                    user: row.get(0)?,
-                    user_id: row.get(1)?,
-                    ceremony: row.get(2)?,
-                })
-            },
-        )
-        .optional()?)
 }

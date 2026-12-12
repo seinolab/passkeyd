@@ -2,7 +2,6 @@ pub(crate) mod admin;
 pub(crate) mod db;
 pub(crate) mod login;
 pub(crate) mod login_session;
-mod login_store;
 mod origin;
 mod pages;
 pub use origin::Origin;
