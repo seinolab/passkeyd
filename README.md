@@ -147,6 +147,14 @@ proxy_hide_header X-Passkeyd-User;
 A successful sign-in adds a field such as `passkey_user="alice"` to the login
 POST's access log entry. Ordinary page requests and failed sign-ins show `-`.
 
+### Authentication Without Page Navigation
+
+To initiate passkey authentication directly from the current Trac page without navigating to a separate authentication page, additional client-side integration is required on the Trac side.
+
+[trac-passkeyd](https://github.com/seinolab/trac-passkeyd) is an example of such an integration. It intercepts Trac login links, initiates WebAuthn authentication using passkeyd, and submits the authentication assertion to passkeyd for verification.
+
+This allows users to authenticate with a passkey without leaving the current page during the authentication process, while preserving Trac's native session management.
+
 ## Customize the pages
 
 Edit the files under `htdocs` and restart the instance to reload the HTML. The `{{service}}` placeholder in `login.html` and `register.html` is replaced with the configured `name`. Put stylesheets and images in `htdocs/assets/`, and reference them with paths such as `/auth/assets/style.css`. Keep protected files under `app_root`.
