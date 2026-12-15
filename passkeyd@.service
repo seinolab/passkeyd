@@ -1,5 +1,5 @@
 [Unit]
-Description=Passkey authentication for web apps that use HTTP Basic Auth
+Description=Passkey authentication gateway for web applications
 After=network.target
 
 [Service]

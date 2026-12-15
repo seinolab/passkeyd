@@ -1,0 +1,104 @@
+name: Build RPM
+
+on:
+  push:
+    tags:
+      - '[0-9]*'
+      - 'v[0-9]*'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x86_64
+            runner: ubuntu-24.04
+          - arch: aarch64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    container:
+      image: fedora:45
+
+    steps:
+      - name: Install build tools
+        run: |
+          dnf install -y git tar gzip rpm-build dnf5-plugins python3
+
+      - name: Checkout
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Install build dependencies
+        run: dnf builddep -y passkeyd.spec
+
+      - name: Prepare source archive
+        shell: bash
+        run: |
+          set -euo pipefail
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+
+          NAME=$(rpmspec -q --srpm --qf '%{NAME}' passkeyd.spec)
+          VERSION=$(rpmspec -q --srpm --qf '%{VERSION}' passkeyd.spec)
+          RELEASE=$(rpmspec -q --srpm --qf '%{RELEASE}' --define 'dist %{nil}' passkeyd.spec)
+          CARGO_VERSION=$(python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml", "rb"))["package"]["version"])')
+          test "$VERSION" = "$CARGO_VERSION"
+
+          if [[ "$GITHUB_REF" == refs/tags/* ]]; then
+            TAG=${GITHUB_REF_NAME#v}
+            if [[ "$TAG" != "$VERSION" && "$TAG" != "$VERSION-$RELEASE" && "$TAG" != "$VERSION-r$RELEASE" ]]; then
+              echo "Tag $GITHUB_REF_NAME does not match spec version $VERSION (release $RELEASE)" >&2
+              exit 1
+            fi
+          fi
+
+          TOPDIR=$(rpm --eval '%{_topdir}')
+          mkdir -p "$TOPDIR/SOURCES"
+          git archive --format=tar.gz --prefix="${NAME}-${VERSION}/" HEAD \
+            > "$TOPDIR/SOURCES/${NAME}-${VERSION}.tar.gz"
+
+      - name: Build RPM and source RPM
+        shell: bash
+        run: |
+          set -euo pipefail
+          rpmbuild -ba passkeyd.spec
+          TOPDIR=$(rpm --eval '%{_topdir}')
+          mkdir -p dist
+          find "$TOPDIR/RPMS" -name '*.rpm' -exec cp -t dist {} +
+          # The source RPM is shared by both architectures; publish one copy.
+          if [[ "${{ matrix.arch }}" == x86_64 ]]; then
+            find "$TOPDIR/SRPMS" -name '*.rpm' -exec cp -t dist {} +
+          fi
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v7
+        with:
+          name: passkeyd-fedora45-${{ matrix.arch }}
+          path: dist/*.rpm
+          if-no-files-found: error
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download RPMs
+        uses: actions/download-artifact@v8
+        with:
+          pattern: passkeyd-fedora45-*
+          merge-multiple: true
+          path: dist
+
+      - name: Publish release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*.rpm
+          fail_on_unmatched_files: true
+          generate_release_notes: true

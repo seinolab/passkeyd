@@ -1,2 +1,2 @@
 g passkeyd -
-u passkeyd - "Passkey authentication for web apps that use HTTP Basic Auth" /var/lib/passkeyd /usr/sbin/nologin
+u passkeyd - "Passkey authentication gateway for web applications" /var/lib/passkeyd /usr/sbin/nologin
