@@ -1,5 +1,12 @@
 %global debug_package %{nil}
 
+# Let Cargo.toml control size optimization and symbol stripping.
+%define use_cargo_release_flags \
+if [ "${RUSTFLAGS+x}" ]; then \
+    RUSTFLAGS=$(printf '%%s' "$RUSTFLAGS" | sed -E -e ':again' -e 's/(^|[[:space:]])-C[[:space:]]*(opt-level|strip)=[^[:space:]]+([[:space:]]|$)/ /g' -e 't again'); \
+    export RUSTFLAGS; \
+fi
+
 Name:           passkeyd
 Version:        0.2.1
 Release:        1%{?dist}
@@ -34,6 +41,7 @@ sed -i 's|/usr/local/bin/passkeyd|%{_bindir}/passkeyd|' passkeyd@.service
 sed -i 's|/usr/local/share/passkeyd|%{_datadir}/passkeyd|g' examples/*.toml
 
 %build
+%use_cargo_release_flags
 export CARGO_HOME="$PWD/.cargo-home"
 # Requires network access to download dependencies pinned by Cargo.lock.
 cargo build --release --locked --bin passkeyd
@@ -53,6 +61,7 @@ cp -a htdocs/. %{buildroot}%{_datadir}/passkeyd/htdocs/
 install -d -m 0750 %{buildroot}%{_sysconfdir}/passkeyd
 
 %check
+%use_cargo_release_flags
 export CARGO_HOME="$PWD/.cargo-home"
 cargo test --release --locked
 
@@ -81,6 +90,7 @@ cargo test --release --locked
 %changelog
 * Thu Dec 24 2026 Takahiro Seino - 0.2.1-1
 - Package the systemd socket unit and support on-demand startup with a configurable idle timeout
+- Use Cargo's size optimization and symbol stripping settings in RPM builds
 
 * Tue Dec 15 2026 Takahiro Seino - 0.2.0-2
 - Download locked Cargo dependencies at build time instead of bundling sources
