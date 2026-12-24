@@ -20,6 +20,14 @@ fn validates_socket_template_and_defaults() {
     let config = Config::parse(&text).unwrap();
     assert_eq!(config.register_ttl, 600);
     assert_eq!(config.session_ttl, 28_800);
+    assert_eq!(config.idle_timeout, 300);
+    assert_eq!(
+        Config::parse(&format!("{text}\nidle_timeout = 60"))
+            .unwrap()
+            .idle_timeout,
+        60
+    );
+    assert!(Config::parse(&format!("{text}\nidle_timeout = 0")).is_err());
     let Target::AuthOnly(socket) = config.target else {
         panic!("expected auth-only")
     };

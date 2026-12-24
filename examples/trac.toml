@@ -7,3 +7,4 @@ htdocs = "/usr/local/share/passkeyd/htdocs"
 origin = "https://trac.example.com"
 register_ttl = 600
 session_ttl = 28800
+idle_timeout = 300

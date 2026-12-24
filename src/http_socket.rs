@@ -1,9 +1,56 @@
 use std::fs::{self, Permissions};
 use std::io;
+use std::os::fd::AsFd;
 use std::os::unix::fs::{chown, MetadataExt, PermissionsExt};
 use std::path::Path;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
-use tokio::net::UnixListener;
+use axum::{
+    extract::Request,
+    middleware::{self, Next},
+    Router,
+};
+use tokio::{net::UnixListener, time::Instant};
+
+pub fn from_stdin(path: &Path) -> io::Result<UnixListener> {
+    let fd = io::stdin().as_fd().try_clone_to_owned()?;
+    let listener = std::os::unix::net::UnixListener::from(fd);
+    if listener.local_addr()?.as_pathname() != Some(path) {
+        return Err(io::Error::other(format!(
+            "activation socket must match auth_sock: {}",
+            path.display()
+        )));
+    }
+    listener.set_nonblocking(true)?;
+    UnixListener::from_std(listener)
+}
+
+pub async fn serve_activated(
+    listener: UnixListener,
+    app: Router,
+    idle_timeout: Duration,
+) -> io::Result<()> {
+    let last_request = Arc::new(Mutex::new(Instant::now()));
+    let activity = Arc::clone(&last_request);
+    let app = app.layer(middleware::from_fn(move |request: Request, next: Next| {
+        *activity.lock().unwrap() = Instant::now();
+        next.run(request)
+    }));
+    axum::serve(listener, app)
+        .with_graceful_shutdown(wait_until_idle(last_request, idle_timeout))
+        .await
+}
+
+async fn wait_until_idle(last_request: Arc<Mutex<Instant>>, timeout: Duration) {
+    loop {
+        let deadline = *last_request.lock().unwrap() + timeout;
+        tokio::time::sleep_until(deadline).await;
+        if last_request.lock().unwrap().elapsed() >= timeout {
+            return;
+        }
+    }
+}
 
 pub fn bind(path: &Path) -> io::Result<UnixListener> {
     let parent = path

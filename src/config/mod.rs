@@ -21,10 +21,12 @@ pub struct Config {
     pub origin: Origin,
     pub register_ttl: u32,
     pub session_ttl: u32,
+    pub idle_timeout: u32,
 }
 
 pub const REGISTER_TTL: u32 = 600;
 pub const SESSION_TTL: u32 = 28_800;
+pub const IDLE_TIMEOUT: u32 = 300;
 
 #[derive(Deserialize)]
 #[serde(rename_all = "kebab-case")]
@@ -50,6 +52,8 @@ struct File {
     register_ttl: u32,
     #[serde(default = "session_ttl")]
     session_ttl: u32,
+    #[serde(default = "idle_timeout")]
+    idle_timeout: u32,
 }
 
 const fn register_ttl() -> u32 {
@@ -58,6 +62,10 @@ const fn register_ttl() -> u32 {
 
 const fn session_ttl() -> u32 {
     SESSION_TTL
+}
+
+const fn idle_timeout() -> u32 {
+    IDLE_TIMEOUT
 }
 
 impl Config {
@@ -90,6 +98,9 @@ impl Config {
         }
         if file.register_ttl == 0 || file.session_ttl == 0 {
             return Err("register_ttl and session_ttl must be positive seconds".into());
+        }
+        if file.idle_timeout == 0 {
+            return Err("idle_timeout must be positive seconds".into());
         }
         let target = match file.mode {
             Mode::AuthOnly => {
@@ -139,6 +150,7 @@ impl Config {
             origin: Origin::parse(&file.origin)?,
             register_ttl: file.register_ttl,
             session_ttl: file.session_ttl,
+            idle_timeout: file.idle_timeout,
         })
     }
 }

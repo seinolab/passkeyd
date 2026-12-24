@@ -4,7 +4,7 @@ mod config;
 mod http_socket;
 mod with_session;
 
-use std::path::Path;
+use std::{path::Path, time::Duration};
 
 type Error = Box<dyn std::error::Error + Send + Sync>;
 
@@ -33,6 +33,13 @@ async fn main() -> Result<(), Error> {
             let sessions = auth::admin::revoke_passkey(&config, user, id)?;
             println!("Passkey revoked. Sessions ended: {sessions}");
         }
+        [flag, path] if flag == "--socket-activation" => {
+            let config = config::Config::load(Path::new(path))?;
+            let idle_timeout = Duration::from_secs(u64::from(config.idle_timeout));
+            let (socket, app) = auth::configured_routes(config)?;
+            let listener = http_socket::from_stdin(&socket)?;
+            http_socket::serve_activated(listener, app, idle_timeout).await?;
+        }
         [path] if !["issue", "list", "revoke"].iter().any(|command| path == *command) => {
             let config = config::Config::load(Path::new(path))?;
             let (socket, app) = auth::configured_routes(config)?;
@@ -41,7 +48,7 @@ async fn main() -> Result<(), Error> {
             std::fs::remove_file(socket)?;
             result?;
         }
-        _ => return Err("Usage: passkeyd CONFIG | passkeyd issue CONFIG USER | passkeyd list CONFIG [USER] | passkeyd revoke CONFIG USER CREDENTIAL_ID".into()),
+        _ => return Err("Usage: passkeyd [--socket-activation] CONFIG | passkeyd issue CONFIG USER | passkeyd list CONFIG [USER] | passkeyd revoke CONFIG USER CREDENTIAL_ID".into()),
     }
     Ok(())
 }

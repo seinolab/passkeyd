@@ -1,0 +1,14 @@
+[Unit]
+Description=Passkey authentication socket for %i
+
+[Socket]
+ListenStream=/run/passkeyd/%i/auth.sock
+Accept=no
+SocketUser=passkeyd
+SocketGroup=passkeyd
+SocketMode=0660
+DirectoryMode=0755
+RemoveOnStop=yes
+
+[Install]
+WantedBy=sockets.target

@@ -1,17 +1,16 @@
 [Unit]
 Description=Passkey authentication gateway for web applications
-After=network.target
+Requires=passkeyd@%i.socket
+After=network.target passkeyd@%i.socket
 
 [Service]
 User=passkeyd
 Group=passkeyd
 SupplementaryGroups=%i
-RuntimeDirectory=passkeyd/%i
-RuntimeDirectoryMode=0750
 StateDirectory=passkeyd/%i
 StateDirectoryMode=0700
 UMask=0077
-ExecStart=/usr/local/bin/passkeyd /etc/passkeyd/%i.toml
-
-[Install]
-WantedBy=multi-user.target
+StandardInput=socket
+StandardOutput=journal
+StandardError=journal
+ExecStart=/usr/local/bin/passkeyd --socket-activation /etc/passkeyd/%i.toml

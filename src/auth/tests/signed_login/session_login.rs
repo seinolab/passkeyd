@@ -22,6 +22,7 @@ async fn signed_login_issues_session_and_returns_to_requested_page() {
         session_ttl: crate::config::SESSION_TTL,
     };
     let (_, app) = auth::configured_routes(crate::config::Config {
+        idle_timeout: crate::config::IDLE_TIMEOUT,
         name: "Test session app".into(),
         auth_sock: dir.join("auth.sock"),
         auth_db: auth.db.clone(),
