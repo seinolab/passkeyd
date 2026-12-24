@@ -69,13 +69,13 @@ cargo test --release --locked
 %sysusers_create_compat passkeyd.sysusers
 
 %post
-%systemd_post passkeyd@.service
+%systemd_post passkeyd@.service passkeyd@.socket
 
 %preun
-%systemd_preun passkeyd@.service
+%systemd_preun passkeyd@.socket passkeyd@.service
 
 %postun
-%systemd_postun_with_restart passkeyd@.service
+%systemd_postun passkeyd@.service
 
 %files
 %doc README.md examples
@@ -91,6 +91,7 @@ cargo test --release --locked
 * Thu Dec 24 2026 Takahiro Seino - 0.2.1-1
 - Package the systemd socket unit and support on-demand startup with a configurable idle timeout
 - Use Cargo's size optimization and symbol stripping settings in RPM builds
+- Avoid restart requests for the uninstantiated systemd service template during upgrades
 
 * Tue Dec 15 2026 Takahiro Seino - 0.2.0-2
 - Download locked Cargo dependencies at build time instead of bundling sources
