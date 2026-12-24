@@ -1,7 +1,7 @@
 %global debug_package %{nil}
 
 Name:           passkeyd
-Version:        0.2.0
+Version:        0.2.1
 Release:        1%{?dist}
 Summary:        Passkey authentication gateway for web applications
 
@@ -46,6 +46,7 @@ find .cargo-home/registry/src -type f \( -iname '*license*' -o -iname '*copying*
 %install
 install -Dpm 0755 target/release/passkeyd %{buildroot}%{_bindir}/passkeyd
 install -Dpm 0644 passkeyd@.service %{buildroot}%{_unitdir}/passkeyd@.service
+install -Dpm 0644 passkeyd@.socket %{buildroot}%{_unitdir}/passkeyd@.socket
 install -Dpm 0644 passkeyd.sysusers %{buildroot}%{_sysusersdir}/passkeyd.conf
 install -d %{buildroot}%{_datadir}/passkeyd/htdocs
 cp -a htdocs/. %{buildroot}%{_datadir}/passkeyd/htdocs/
@@ -72,11 +73,15 @@ cargo test --release --locked
 %license third-party-licenses
 %{_bindir}/passkeyd
 %{_unitdir}/passkeyd@.service
+%{_unitdir}/passkeyd@.socket
 %{_sysusersdir}/passkeyd.conf
 %{_datadir}/passkeyd/
 %dir %attr(0750,root,passkeyd) %{_sysconfdir}/passkeyd
 
 %changelog
+* Thu Dec 24 2026 Takahiro Seino - 0.2.1-1
+- Package the systemd socket unit and support on-demand startup with a configurable idle timeout
+
 * Tue Dec 15 2026 Takahiro Seino - 0.2.0-2
 - Download locked Cargo dependencies at build time instead of bundling sources
 

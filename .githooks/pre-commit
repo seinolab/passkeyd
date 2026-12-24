@@ -1,0 +1,53 @@
+#!/bin/sh
+set -eu
+
+staged() {
+    git show ":$1" || {
+        echo "Version check: cannot read staged $1" >&2
+        return 1
+    }
+}
+
+manifest=$(staged Cargo.toml)
+lockfile=$(staged Cargo.lock)
+spec=$(staged passkeyd.spec)
+
+cargo_version=$(printf '%s\n' "$manifest" | awk '
+    /^[[:space:]]*\[/ {
+        package = ($0 ~ /^[[:space:]]*\[[[:space:]]*package[[:space:]]*\][[:space:]]*(#.*)?$/)
+    }
+    package && /^[[:space:]]*version[[:space:]]*=/ {
+        if (match($0, /"[^"]+"|\047[^\047]+\047/))
+            print substr($0, RSTART + 1, RLENGTH - 2)
+        exit
+    }
+')
+lock_version=$(printf '%s\n' "$lockfile" | awk '
+    function report() {
+        if (name == "passkeyd" && version != "")
+            print version
+    }
+    /^[[:space:]]*\[\[package\]\][[:space:]]*$/ {
+        report()
+        name = version = ""
+        package = 1
+    }
+    package && /^[[:space:]]*name[[:space:]]*=/ && match($0, /"[^"]+"/) {
+        name = substr($0, RSTART + 1, RLENGTH - 2)
+    }
+    package && /^[[:space:]]*version[[:space:]]*=/ && match($0, /"[^"]+"/) {
+        version = substr($0, RSTART + 1, RLENGTH - 2)
+    }
+    END { report() }
+')
+spec_version=$(printf '%s\n' "$spec" | awk '/^[[:space:]]*Version:[[:space:]]+/ { print $2; exit }')
+
+if [ -z "$cargo_version" ] || [ "$cargo_version" != "$lock_version" ] ||
+    [ "$cargo_version" != "$spec_version" ]; then
+    printf '%s\n' \
+        'Version check failed. Stage matching versions before committing.' \
+        "  Cargo.toml:    ${cargo_version:-<missing>}" \
+        "  Cargo.lock:    ${lock_version:-<missing>}" \
+        "  passkeyd.spec: ${spec_version:-<missing>}" >&2
+    exit 1
+fi

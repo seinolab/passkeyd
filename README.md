@@ -28,7 +28,7 @@ Run these commands from the repository root on the Linux host. This example uses
 ```sh
 sudo install -d /usr/local/bin /usr/local/lib/systemd/system /usr/local/share/passkeyd/htdocs
 sudo install -m 0755 target/release/passkeyd /usr/local/bin/passkeyd
-sudo install -m 0644 passkeyd@.service /usr/local/lib/systemd/system/passkeyd@.service
+sudo install -m 0644 passkeyd@.service passkeyd@.socket /usr/local/lib/systemd/system/
 sudo cp -R htdocs/. /usr/local/share/passkeyd/htdocs/
 
 sudo useradd -r -U -M -s /usr/sbin/nologin passkeyd
@@ -40,6 +40,27 @@ For this account layout, set `User=passkeyd` and `Group=passkeyd` in the install
 ## Configure and run
 
 Start with one of the example configurations for [Trac](examples/trac.toml), [Monit](examples/monit.toml), or [static files](examples/static.toml). The configuration file can live anywhere the service account can read it. Use separate socket and database paths for each instance.
+
+For systemd socket activation, set `auth_sock` to match `ListenStream` in the
+socket unit. The template uses `/run/passkeyd/%i/auth.sock`. Keep the nginx
+upstream pointed at the same path.
+
+When switching an existing instance, disable and stop its old service
+before replacing the units. Remove any leftover socket file from that stopped
+instance before starting its socket unit.
+
+```sh
+sudo systemctl daemon-reload
+sudo systemctl enable --now passkeyd@trac.socket passkeyd@monit.socket
+```
+
+systemd keeps the sockets listening. The first connection starts the matching
+service. After `idle_timeout` seconds without a request, passkeyd stops accepting
+connections and lets in-flight requests finish before exiting. The next
+connection starts it again. Sessions remain in SQLite.
+
+For standalone use, run `passkeyd CONFIG` with a private or group-accessible
+socket directory. It binds the socket specified by `auth_sock`.
 
 | Setting | Description |
 | --- | --- |
@@ -53,6 +74,7 @@ Start with one of the example configurations for [Trac](examples/trac.toml), [Mo
 | `htdocs` | Absolute path of the directory containing `login.html`, `register.html`, and optionally `assets/`. |
 | `register_ttl` | Registration token lifetime in seconds. Defaults to 600. |
 | `session_ttl` | Session lifetime for `with-session` and `static-files`, in seconds. Defaults to 28,800. In `auth-only`, the upstream application controls its session lifetime. |
+| `idle_timeout` | Inactivity timeout for socket activation, in positive seconds. Defaults to 300. |
 
 ```sh
 passkeyd /etc/passkeyd/trac.toml

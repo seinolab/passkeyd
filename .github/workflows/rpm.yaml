@@ -47,7 +47,10 @@ jobs:
           VERSION=$(rpmspec -q --srpm --qf '%{VERSION}' passkeyd.spec)
           RELEASE=$(rpmspec -q --srpm --qf '%{RELEASE}' --define 'dist %{nil}' passkeyd.spec)
           CARGO_VERSION=$(python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml", "rb"))["package"]["version"])')
-          test "$VERSION" = "$CARGO_VERSION"
+          if [[ "$VERSION" != "$CARGO_VERSION" ]]; then
+            echo "Spec version $VERSION does not match Cargo version $CARGO_VERSION" >&2
+            exit 1
+          fi
 
           if [[ "$GITHUB_REF" == refs/tags/* ]]; then
             TAG=${GITHUB_REF_NAME#v}
